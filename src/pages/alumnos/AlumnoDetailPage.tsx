@@ -28,6 +28,11 @@ import {
 import { useSuscripciones } from '@/features/alumnos/hooks/useSuscripciones';
 import { AlumnoDetailSkeleton } from '@/features/alumnos/components/AlumnoDetailSkeleton';
 import { AlumnoFormSheet } from '@/features/alumnos/components/AlumnoFormSheet';
+import { AlumnoAgendaTab } from '@/features/alumnos/components/AlumnoAgendaTab';
+import { AlumnoFinanzasTab } from '@/features/alumnos/components/AlumnoFinanzasTab';
+import { AsignarSuscripcionSheet } from '@/features/alumnos/components/AsignarSuscripcionSheet';
+import { CobrarAlumnoSheet } from '@/features/finanzas/components/CobrarAlumnoSheet';
+import { NuevoCargoSheet } from '@/features/finanzas/components/NuevoCargoSheet';
 import { useGrupos } from '@/features/agenda/hooks/useGrupos';
 import { useBolsaRecuperaciones } from '@/features/operativa/hooks/useOperativa';
 import { useCargosPendientes } from '@/features/finanzas/hooks/useFinanzas';
@@ -75,6 +80,9 @@ export function AlumnoDetailPage() {
   const location = useLocation();
   const [activeTab, setActiveTab] = useState<TabAlumno>('resumen');
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isAsignarBonoOpen, setIsAsignarBonoOpen] = useState(false);
+  const [isNuevoCargoOpen, setIsNuevoCargoOpen] = useState(false);
+  const [cobrarTitularId, setCobrarTitularId] = useState<number | null>(null);
   const [uuidCopiado, setUuidCopiado] = useState(false);
 
   const handleVolver = () => {
@@ -112,13 +120,25 @@ export function AlumnoDetailPage() {
     [todosGrupos, alumnoId]
   );
 
-  const bonoActivo = useMemo(
-    () =>
-      suscripciones.find(
-        (sub) => sub.estado === 'ACTIVO' && sub.tipo === 'BONO' && sub.clasesTotalesBono !== null
-      ) ?? null,
-    [suscripciones]
-  );
+  const resumenBonosActivos = useMemo(() => {
+    const bonos = suscripciones.filter(
+      (sub) => sub.estado === 'ACTIVO' && sub.tipo === 'BONO' && sub.clasesTotalesBono !== null
+    );
+    if (bonos.length === 0) return null;
+    const restantes = bonos.reduce((acc, sub) => acc + (sub.clasesRestantesBono ?? 0), 0);
+    const totales = bonos.reduce((acc, sub) => acc + (sub.clasesTotalesBono ?? 0), 0);
+    const libresReales = bonos.reduce(
+      (acc, sub) => acc + (sub.creditosDisponiblesReales ?? sub.clasesRestantesBono ?? 0),
+      0
+    );
+    return {
+      count: bonos.length,
+      restantes,
+      totales,
+      libresReales,
+      etiqueta: bonos.length === 1 ? bonos[0].servicioNombre : `${bonos.length} bonos activos`,
+    };
+  }, [suscripciones]);
 
   const responsablePago = useMemo(
     () =>
@@ -279,11 +299,29 @@ export function AlumnoDetailPage() {
               <Pencil className="h-4 w-4" aria-hidden="true" />
               Editar
             </Button>
-            <Button type="button" variant="outline">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsAsignarBonoOpen(true)}
+            >
+              <Ticket className="h-4 w-4" aria-hidden="true" />
+              Asignar Bono / Cuota
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsNuevoCargoOpen(true)}
+            >
               <Plus className="h-4 w-4" aria-hidden="true" />
               Nuevo Cargo
             </Button>
-            <Button type="button" variant="primary">
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() =>
+                setCobrarTitularId(responsablePago?.id ?? alumno.responsablePagoId ?? alumno.id)
+              }
+            >
               <CreditCard className="h-4 w-4" aria-hidden="true" />
               Registrar Pago
             </Button>
@@ -422,13 +460,17 @@ export function AlumnoDetailPage() {
             <div className="mt-3 h-7 w-24 animate-pulse rounded-md bg-slate-200 dark:bg-slate-800" />
           ) : (
             <p className="mt-3 font-display text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-50">
-              {bonoActivo
-                ? `${bonoActivo.clasesRestantesBono ?? 0}/${bonoActivo.clasesTotalesBono} clases`
+              {resumenBonosActivos
+                ? `${resumenBonosActivos.restantes}/${resumenBonosActivos.totales} clases`
                 : 'Sin bono'}
             </p>
           )}
           <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">
-            {bonoActivo ? bonoActivo.servicioNombre : 'Sin bonos prepago activos'}
+            {resumenBonosActivos
+              ? resumenBonosActivos.libresReales < resumenBonosActivos.restantes
+                ? `${resumenBonosActivos.etiqueta} · ${resumenBonosActivos.libresReales} libres reales`
+                : resumenBonosActivos.etiqueta
+              : 'Sin bonos prepago activos'}
           </p>
         </Card>
       </div>
@@ -608,13 +650,42 @@ export function AlumnoDetailPage() {
         </div>
       )}
 
-      {activeTab === 'agenda' && <div>En construcción</div>}
-      {activeTab === 'finanzas' && <div>En construcción</div>}
+      {activeTab === 'agenda' && <AlumnoAgendaTab alumnoId={alumno.id} />}
+      {activeTab === 'finanzas' && (
+        <AlumnoFinanzasTab
+          alumno={alumno}
+          responsablePago={responsablePago}
+          onAbrirAsignarBono={() => setIsAsignarBonoOpen(true)}
+          onAbrirCobrarTitular={(titularId) => setCobrarTitularId(titularId)}
+        />
+      )}
 
       <AlumnoFormSheet
         isOpen={isEditOpen}
         onClose={() => setIsEditOpen(false)}
         alumno={alumno}
+      />
+
+      <AsignarSuscripcionSheet
+        isOpen={isAsignarBonoOpen}
+        onClose={() => setIsAsignarBonoOpen(false)}
+        alumno={alumno}
+        responsablePagoNombre={
+          responsablePago
+            ? `${responsablePago.nombre} ${responsablePago.apellidos}`
+            : alumno.pagadorHabitualNombre
+        }
+      />
+
+      <NuevoCargoSheet
+        isOpen={isNuevoCargoOpen}
+        onClose={() => setIsNuevoCargoOpen(false)}
+      />
+
+      <CobrarAlumnoSheet
+        isOpen={cobrarTitularId !== null}
+        onClose={() => setCobrarTitularId(null)}
+        alumnoInicialId={cobrarTitularId}
       />
     </div>
   );

@@ -25,7 +25,7 @@ function obtenerFechaHoraLocalActual(): string {
 }
 
 const registrarPagoSchema = z.object({
-  metodoPago: z.enum(['EFECTIVO', 'TRANSFERENCIA', 'BIZUM', 'TARJETA']),
+  metodoPago: z.enum(['BIZUM', 'EFECTIVO', 'TRANSFERENCIA']),
   importe: z
     .string()
     .trim()
@@ -133,7 +133,7 @@ export function RegistrarPagoSheet({ isOpen, onClose }: RegistrarPagoSheetProps)
       isOpen={isOpen}
       onClose={onClose}
       title="Registrar Pago"
-      description="Anota un ingreso recibido por efectivo, Bizum, transferencia o tarjeta."
+      description="Anota un ingreso recibido por Bizum, efectivo o transferencia."
     >
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex min-h-0 flex-1 flex-col">
         <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
@@ -152,7 +152,6 @@ export function RegistrarPagoSheet({ isOpen, onClose }: RegistrarPagoSheetProps)
                 <option value="BIZUM">Bizum</option>
                 <option value="EFECTIVO">Efectivo</option>
                 <option value="TRANSFERENCIA">Transferencia</option>
-                <option value="TARJETA">Tarjeta</option>
               </select>
             </div>
 

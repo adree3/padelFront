@@ -1,9 +1,12 @@
-import { CalendarClock, Layers, Loader2, Plus, Tags } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CalendarClock, CalendarDays, Layers, Loader2, Pencil, Plus, Power, Tags } from 'lucide-react';
 import {
-  useCrearServicio,
+  useCambiarEstadoServicio,
   useServicios,
+  type ServicioDto,
   type TipoFacturacion,
 } from '@/features/servicios/hooks/useServicios';
+import { ServicioFormSheet } from '@/features/servicios/components/ServicioFormSheet';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import {
@@ -13,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/Card';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { cn } from '@/utils/cn';
 
 const formateadorEuro = new Intl.NumberFormat('es-ES', {
@@ -41,17 +45,47 @@ const SUFIJO_PRECIO: Record<TipoFacturacion, string> = {
   PRECIO_PISTA: '/ pista',
 };
 
+type FiltroTipo = 'TODOS' | TipoFacturacion;
+
+const FILTROS_TIPO: { valor: FiltroTipo; etiqueta: string }[] = [
+  { valor: 'TODOS', etiqueta: 'Todos' },
+  { valor: 'BONO_CLASES', etiqueta: 'Bonos' },
+  { valor: 'CUOTA_MENSUAL', etiqueta: 'Cuotas' },
+  { valor: 'CLASE_SUELTA', etiqueta: 'Clases sueltas' },
+  { valor: 'PRECIO_PISTA', etiqueta: 'Pistas' },
+];
+
 export function ServiciosPage() {
   const { data: servicios = [], isLoading, isError } = useServicios();
-  const crearServicio = useCrearServicio();
+  const cambiarEstado = useCambiarEstadoServicio();
 
-  const handleCrearServicioPrueba = () => {
-    crearServicio.mutate({
-      nombre: 'Clase de Prueba',
-      descripcion: 'Cuota mensual de prueba para entrenamientos semanales',
-      tipoFacturacion: 'CUOTA_MENSUAL',
-      precio: 45,
-    });
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [servicioEditando, setServicioEditando] = useState<ServicioDto | null>(null);
+  const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('TODOS');
+  const [mostrarInactivos, setMostrarInactivos] = useState(true);
+
+  const serviciosFiltrados = useMemo(
+    () =>
+      servicios.filter((s) => {
+        if (!mostrarInactivos && !s.activo) return false;
+        if (filtroTipo !== 'TODOS' && s.tipoFacturacion !== filtroTipo) return false;
+        return true;
+      }),
+    [servicios, filtroTipo, mostrarInactivos]
+  );
+
+  const handleAbrirNuevo = () => {
+    setServicioEditando(null);
+    setIsFormOpen(true);
+  };
+
+  const handleAbrirEditar = (servicio: ServicioDto) => {
+    setServicioEditando(servicio);
+    setIsFormOpen(true);
+  };
+
+  const handleToggleActivo = (servicio: ServicioDto) => {
+    cambiarEstado.mutate({ id: servicio.id, activo: !servicio.activo });
   };
 
   return (
@@ -62,18 +96,48 @@ export function ServiciosPage() {
             Servicios y Tarifas
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Catálogo de cuotas mensuales, bonos de clases y tarifas por sesión
+            Catálogo de bonos de clases, cuotas mensuales y tarifas por sesión
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          onClick={handleCrearServicioPrueba}
-          isLoading={crearServicio.isPending}
-        >
+        <Button variant="primary" onClick={handleAbrirNuevo}>
           <Plus className="h-4 w-4" aria-hidden="true" />
           Nuevo Servicio
         </Button>
+      </div>
+
+      {/* Barra de filtros */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {FILTROS_TIPO.map((f) => {
+            const activo = filtroTipo === f.valor;
+            return (
+              <button
+                key={f.valor}
+                type="button"
+                onClick={() => setFiltroTipo(f.valor)}
+                className={cn(
+                  'rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
+                  activo
+                    ? 'bg-green-800 text-white dark:bg-green-700'
+                    : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-800'
+                )}
+              >
+                {f.etiqueta}
+              </button>
+            );
+          })}
+        </div>
+
+        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={mostrarInactivos}
+            onChange={(e) => setMostrarInactivos(e.target.checked)}
+            className="h-4 w-4 rounded border-slate-300 text-green-800 focus:ring-green-800"
+          />
+          Mostrar inactivos
+        </label>
       </div>
 
       {isLoading ? (
@@ -85,18 +149,30 @@ export function ServiciosPage() {
         <Card className="p-6 text-center text-sm text-red-600 dark:text-red-400">
           Error al cargar el catálogo de servicios. Inténtalo de nuevo más tarde.
         </Card>
-      ) : servicios.length === 0 ? (
+      ) : serviciosFiltrados.length === 0 ? (
         <Card className="flex flex-col items-center justify-center gap-2 p-10 text-center text-sm text-slate-500 dark:text-slate-400">
           <Tags className="h-8 w-8 text-slate-300 dark:text-slate-600" aria-hidden="true" />
-          <p>No hay servicios configurados todavía. Pulsa «Nuevo Servicio» para crear el primero.</p>
+          <p>
+            {servicios.length === 0
+              ? 'No hay servicios configurados todavía. Pulsa «Nuevo Servicio» para crear el primero.'
+              : 'Ningún servicio coincide con los filtros actuales.'}
+          </p>
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {servicios.map((servicio) => {
+          {serviciosFiltrados.map((servicio) => {
             const precio = Number(servicio.precio ?? 0);
+            const actualizandoEste =
+              cambiarEstado.isPending && cambiarEstado.variables?.id === servicio.id;
 
             return (
-              <Card key={servicio.id} className="flex flex-col justify-between">
+              <Card
+                key={servicio.id}
+                className={cn(
+                  'flex flex-col justify-between transition-opacity',
+                  !servicio.activo && 'opacity-70'
+                )}
+              >
                 <div>
                   <CardHeader className="pb-3">
                     <div className="flex items-start justify-between gap-3">
@@ -121,6 +197,7 @@ export function ServiciosPage() {
                     </div>
 
                     {(servicio.numeroClasesIncluidas !== null ||
+                      servicio.diasPorSemana !== null ||
                       servicio.diasCaducidad !== null) && (
                       <div className="space-y-1.5 rounded-lg bg-slate-50 px-3 py-2.5 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
                         {servicio.numeroClasesIncluidas !== null && (
@@ -132,6 +209,18 @@ export function ServiciosPage() {
                             <span>
                               Incluye {servicio.numeroClasesIncluidas}{' '}
                               {servicio.numeroClasesIncluidas === 1 ? 'clase' : 'clases'}
+                            </span>
+                          </div>
+                        )}
+                        {servicio.diasPorSemana !== null && (
+                          <div className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
+                            <CalendarDays
+                              className="h-3.5 w-3.5 shrink-0 text-green-800 dark:text-green-400"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {servicio.diasPorSemana}{' '}
+                              {servicio.diasPorSemana === 1 ? 'día por semana' : 'días por semana'}
                             </span>
                           </div>
                         )}
@@ -155,7 +244,7 @@ export function ServiciosPage() {
                   </CardContent>
                 </div>
 
-                <CardFooter className="border-t border-slate-100 pt-4 dark:border-slate-800">
+                <CardFooter className="flex items-center justify-between gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
                   <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                     <span
                       className={cn(
@@ -164,7 +253,39 @@ export function ServiciosPage() {
                       )}
                       aria-hidden="true"
                     />
-                    <span>{servicio.activo ? 'Servicio activo' : 'Servicio inactivo'}</span>
+                    <span>{servicio.activo ? 'Activo' : 'Inactivo'}</span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Tooltip content="Editar tarifa">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleAbrirEditar(servicio)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Editar</span>
+                      </Button>
+                    </Tooltip>
+
+                    <Tooltip content={servicio.activo ? 'Desactivar tarifa' : 'Reactivar tarifa'}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={actualizandoEste}
+                        onClick={() => handleToggleActivo(servicio)}
+                        className={cn(
+                          servicio.activo
+                            ? 'text-slate-600 hover:border-amber-300 hover:text-amber-700'
+                            : 'border-green-800/30 text-green-800 hover:bg-green-50 dark:text-green-400'
+                        )}
+                      >
+                        <Power className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{servicio.activo ? 'Desactivar' : 'Activar'}</span>
+                      </Button>
+                    </Tooltip>
                   </div>
                 </CardFooter>
               </Card>
@@ -172,6 +293,15 @@ export function ServiciosPage() {
           })}
         </div>
       )}
+
+      <ServicioFormSheet
+        isOpen={isFormOpen}
+        onClose={() => {
+          setIsFormOpen(false);
+          setServicioEditando(null);
+        }}
+        servicio={servicioEditando}
+      />
     </div>
   );
 }

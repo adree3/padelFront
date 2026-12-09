@@ -1,324 +1,279 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  ArrowRightLeft,
-  Calendar,
-  CreditCard,
-  Loader2,
+  CalendarCheck2,
+  ChevronLeft,
+  ChevronRight,
+  History,
   Plus,
   ReceiptText,
-  User,
   Wallet,
+  Zap,
 } from 'lucide-react';
 import { useAlumnos } from '@/features/alumnos/hooks/useAlumnos';
 import {
-  useCargosPendientes,
   usePagosPendientes,
-  type EstadoPago,
-  type EstadoPagoCargo,
+  useResumenFinanzas,
   type MetodoPago,
-  type OrigenCargo,
   type PagoDto,
 } from '@/features/finanzas/hooks/useFinanzas';
+import {
+  agruparDeudoresPorUnidadFamiliar,
+  obtenerMesIso,
+} from '@/features/finanzas/utils/finanzasMetrics';
+import { FinanzasKpiBar } from '@/features/finanzas/components/FinanzasKpiBar';
+import { CobrosYDeudasTab } from '@/features/finanzas/components/CobrosYDeudasTab';
+import { HistoricoCobrosTab } from '@/features/finanzas/components/HistoricoCobrosTab';
+import { CargosEmitidosTab } from '@/features/finanzas/components/CargosEmitidosTab';
+import { CobrarAlumnoSheet } from '@/features/finanzas/components/CobrarAlumnoSheet';
+import { FacturarMesSheet } from '@/features/finanzas/components/FacturarMesSheet';
+import { NuevoCargoSheet } from '@/features/finanzas/components/NuevoCargoSheet';
 import { RegistrarPagoSheet } from '@/features/finanzas/components/RegistrarPagoSheet';
 import { ConciliarPagoSheet } from '@/features/finanzas/components/ConciliarPagoSheet';
-import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/Card';
-import { Label } from '@/components/ui/Label';
+import { cn } from '@/utils/cn';
 
-const formateadorEuro = new Intl.NumberFormat('es-ES', {
-  style: 'currency',
-  currency: 'EUR',
-});
+type TabFinanzas = 'cobros' | 'historico' | 'cargos';
+
+const NOMBRES_MESES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+] as const;
 
 const ETIQUETA_METODO: Record<MetodoPago, string> = {
+  BIZUM: 'Bizum',
   EFECTIVO: 'Efectivo',
   TRANSFERENCIA: 'Transferencia',
-  BIZUM: 'Bizum',
-  TARJETA: 'Tarjeta',
 };
 
-const ETIQUETA_ESTADO_PAGO: Record<EstadoPago, string> = {
-  PENDIENTE: 'Pendiente',
-  CONFIRMADO: 'Confirmado',
-  RECHAZADO: 'Rechazado',
-};
+function desplazarMesIso(mesIso: string, deltaMeses: number): string {
+  const [anioStr, mesStr] = mesIso.split('-');
+  const fecha = new Date(Number(anioStr), Number(mesStr) - 1 + deltaMeses, 1);
+  return obtenerMesIso(fecha);
+}
 
-const VARIANTE_ESTADO_PAGO: Record<EstadoPago, BadgeVariant> = {
-  PENDIENTE: 'warning',
-  CONFIRMADO: 'success',
-  RECHAZADO: 'destructive',
-};
+function formatearMesEtiqueta(mesIso: string): string {
+  const [anioStr, mesStr] = mesIso.split('-');
+  const mesIdx = Number(mesStr) - 1;
+  return `${NOMBRES_MESES[mesIdx] ?? mesStr} ${anioStr}`;
+}
 
-const ETIQUETA_ESTADO_CARGO: Record<EstadoPagoCargo, string> = {
-  PENDIENTE: 'Pendiente',
-  PARCIAL: 'Parcial',
-  PAGADO: 'Pagado',
-  ANULADO: 'Anulado',
-};
-
-const VARIANTE_ESTADO_CARGO: Record<EstadoPagoCargo, BadgeVariant> = {
-  PENDIENTE: 'warning',
-  PARCIAL: 'warning',
-  PAGADO: 'success',
-  ANULADO: 'destructive',
-};
-
-const ETIQUETA_ORIGEN: Record<OrigenCargo, string> = {
-  MANUAL: 'Manual',
-  MENSUALIDAD: 'Mensualidad',
-  BONO: 'Bono',
-};
-
-const selectClasses =
-  'flex h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus:border-green-800 focus:outline-none focus:ring-2 focus:ring-green-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-green-600 dark:focus:ring-green-700';
-
-function formatearFecha(fechaIso: string): string {
-  return fechaIso.replace('T', ' ').slice(0, 16);
+function obtenerRangoMesIso(mesIso: string): { desde: string; hasta: string } {
+  const [anioStr, mesStr] = mesIso.split('-');
+  const anio = Number(anioStr);
+  const mes = Number(mesStr);
+  const ultimoDia = new Date(anio, mes, 0).getDate();
+  return {
+    desde: `${anioStr}-${mesStr}-01`,
+    hasta: `${anioStr}-${mesStr}-${String(ultimoDia).padStart(2, '0')}`,
+  };
 }
 
 export function FinanzasPage() {
+  const [tabActiva, setTabActiva] = useState<TabFinanzas>('cobros');
+  const [mesActivo, setMesActivo] = useState<string>(() => obtenerMesIso());
+
+  const [isCobroRapidoOpen, setIsCobroRapidoOpen] = useState(false);
+  const [cobroAlumnoInicialId, setCobroAlumnoInicialId] = useState<number | null>(null);
+  const [isNuevoCargoOpen, setIsNuevoCargoOpen] = useState(false);
+  const [isFacturarMesOpen, setIsFacturarMesOpen] = useState(false);
   const [isRegistrarPagoOpen, setIsRegistrarPagoOpen] = useState(false);
   const [pagoParaConciliar, setPagoParaConciliar] = useState<PagoDto | null>(null);
-  const [alumnoFiltroId, setAlumnoFiltroId] = useState<string>('');
-
-  const alumnoIdNumerico = /^\d+$/.test(alumnoFiltroId) ? Number(alumnoFiltroId) : null;
 
   const { data: alumnos = [], isLoading: cargandoAlumnos } = useAlumnos();
+  const { data: resumen, isLoading: cargandoResumen } = useResumenFinanzas(mesActivo);
   const {
     data: pagosPendientes = [],
-    isLoading: cargandoPagos,
-    isError: errorPagos,
+    isLoading: cargandoPagosPendientes,
+    isError: errorPagosPendientes,
   } = usePagosPendientes();
-  const {
-    data: cargosPendientes = [],
-    isLoading: cargandoCargos,
-    isError: errorCargos,
-  } = useCargosPendientes(alumnoIdNumerico);
+
+  const deudores = useMemo(() => agruparDeudoresPorUnidadFamiliar(alumnos), [alumnos]);
+  const rangoMes = useMemo(() => obtenerRangoMesIso(mesActivo), [mesActivo]);
+  const etiquetaMes = useMemo(() => formatearMesEtiqueta(mesActivo), [mesActivo]);
+
+  const handleAbrirCobroRapido = (titularId: number | null = null) => {
+    setCobroAlumnoInicialId(titularId);
+    setIsCobroRapidoOpen(true);
+  };
+
+  const handleCerrarCobroRapido = () => {
+    setIsCobroRapidoOpen(false);
+    setCobroAlumnoInicialId(null);
+  };
+
+  const tabs: { id: TabFinanzas; etiqueta: string; icono: typeof Wallet; badge?: number }[] = [
+    {
+      id: 'cobros',
+      etiqueta: 'Cobros y Deudas',
+      icono: Wallet,
+      badge: deudores.length + pagosPendientes.length,
+    },
+    { id: 'historico', etiqueta: 'Histórico de Cobros', icono: History },
+    { id: 'cargos', etiqueta: 'Cargos Emitidos', icono: ReceiptText },
+  ];
 
   return (
     <div className="w-full max-w-[1600px] space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {/* Cabecera + selector de mes + acciones principales */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-            Finanzas y Conciliaciones
+            Finanzas y Caja
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Registra ingresos recibidos y concílialos frente a los cargos pendientes de tus alumnos
+            Control mensual de cobros, saldos familiares y conciliación rápida
           </p>
         </div>
 
-        <Button variant="primary" onClick={() => setIsRegistrarPagoOpen(true)}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Registrar Pago
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Selector de mes compacto */}
+          <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-1.5 py-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Mes anterior"
+              onClick={() => setMesActivo((prev) => desplazarMesIso(prev, -1))}
+              className="h-7 w-7 p-0 text-slate-600 dark:text-slate-300"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <span className="min-w-[122px] text-center font-display text-xs font-semibold capitalize text-slate-800 dark:text-slate-100">
+              {etiquetaMes}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label="Mes siguiente"
+              onClick={() => setMesActivo((prev) => desplazarMesIso(prev, 1))}
+              className="h-7 w-7 p-0 text-slate-600 dark:text-slate-300"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+
+          <Button variant="outline" onClick={() => setIsFacturarMesOpen(true)}>
+            <CalendarCheck2
+              className="h-4 w-4 text-green-800 dark:text-green-400"
+              aria-hidden="true"
+            />
+            Facturar Mes
+          </Button>
+
+          <Button variant="outline" onClick={() => setIsNuevoCargoOpen(true)}>
+            <Plus className="h-4 w-4 text-green-800 dark:text-green-400" aria-hidden="true" />
+            Nuevo Cargo
+          </Button>
+
+          <Button variant="primary" onClick={() => handleAbrirCobroRapido(null)}>
+            <Zap className="h-4 w-4" aria-hidden="true" />
+            Cobro Rápido
+          </Button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-2">
-        {/* Columna Izquierda: Pagos pendientes de conciliar */}
-        <section aria-label="Pagos pendientes de conciliar" className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Wallet className="h-5 w-5 text-green-800 dark:text-green-400" aria-hidden="true" />
-              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-50">
-                Pagos por Conciliar
-              </h2>
-            </div>
-            <Badge variant="secondary">{pagosPendientes.length}</Badge>
-          </div>
+      {/* Banda de 4 KPIs */}
+      <FinanzasKpiBar resumen={resumen} isLoading={cargandoResumen} etiquetaMes={etiquetaMes} />
 
-          {cargandoPagos ? (
-            <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-10 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-              <Loader2 className="h-5 w-5 animate-spin text-green-800" aria-hidden="true" />
-              <span>Cargando pagos pendientes...</span>
-            </div>
-          ) : errorPagos ? (
-            <Card className="p-6 text-center text-sm text-red-600 dark:text-red-400">
-              Error al cargar los pagos pendientes. Inténtalo de nuevo más tarde.
-            </Card>
-          ) : pagosPendientes.length === 0 ? (
-            <Card className="flex flex-col items-center justify-center gap-2 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-              <CreditCard className="h-7 w-7 text-slate-300 dark:text-slate-600" aria-hidden="true" />
-              <p>No hay pagos pendientes de conciliar en este momento.</p>
-            </Card>
-          ) : (
-            <div className="space-y-4">
-              {pagosPendientes.map((pago) => (
-                <Card key={pago.id}>
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <CardTitle className="text-xl font-bold tabular-nums">
-                        {formateadorEuro.format(Number(pago.importe ?? 0))}
-                      </CardTitle>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Badge variant="outline">{ETIQUETA_METODO[pago.metodoPago]}</Badge>
-                        <Badge variant={VARIANTE_ESTADO_PAGO[pago.estado]}>
-                          {ETIQUETA_ESTADO_PAGO[pago.estado]}
-                        </Badge>
-                      </div>
-                    </div>
-                    <CardDescription className="flex items-center gap-1.5 tabular-nums">
-                      <Calendar className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
-                      <span>{formatearFecha(pago.fechaPago)}</span>
-                    </CardDescription>
-                  </CardHeader>
-
-                  <CardContent className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
-                    <div className="flex items-center gap-1.5">
-                      <User className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                      {pago.alumnoNombre ? (
-                        <span className="font-medium text-slate-900 dark:text-slate-100">
-                          {pago.alumnoNombre}
-                        </span>
-                      ) : (
-                        <span className="italic text-amber-700 dark:text-amber-400">
-                          Alumno sin identificar
-                        </span>
-                      )}
-                    </div>
-
-                    {pago.nombreOrdenanteBanco && (
-                      <p>
-                        <span className="text-slate-400">Ordenante:</span>{' '}
-                        <span className="font-medium">{pago.nombreOrdenanteBanco}</span>
-                      </p>
-                    )}
-
-                    {pago.referenciaExternaBanco && (
-                      <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                        Ref: {pago.referenciaExternaBanco}
-                      </p>
-                    )}
-                  </CardContent>
-
-                  <CardFooter className="border-t border-slate-100 pt-4 dark:border-slate-800">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      onClick={() => setPagoParaConciliar(pago)}
-                    >
-                      <ArrowRightLeft
-                        className="h-4 w-4 text-green-800 dark:text-green-400"
-                        aria-hidden="true"
-                      />
-                      Conciliar
-                    </Button>
-                  </CardFooter>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Columna Derecha: Deudas / Cargos Pendientes por Alumno */}
-        <section aria-label="Cargos pendientes por alumno" className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <ReceiptText className="h-5 w-5 text-amber-600" aria-hidden="true" />
-              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-50">
-                Deudas y Cargos Pendientes
-              </h2>
-            </div>
-            {alumnoIdNumerico && <Badge variant="warning">{cargosPendientes.length}</Badge>}
-          </div>
-
-          <Card className="p-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="filtro-alumno-deudas">Filtrar deudas por alumno</Label>
-              <select
-                id="filtro-alumno-deudas"
-                value={alumnoFiltroId}
-                disabled={cargandoAlumnos}
-                onChange={(event) => setAlumnoFiltroId(event.target.value)}
-                className={selectClasses}
+      {/* Navegación de 3 pestañas */}
+      <div className="border-b border-slate-200 dark:border-slate-800">
+        <nav
+          className="-mb-px flex gap-1 overflow-x-auto sm:gap-2"
+          role="tablist"
+          aria-label="Secciones de finanzas"
+        >
+          {tabs.map(({ id, etiqueta, icono: Icono, badge }) => {
+            const activa = tabActiva === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={activa}
+                onClick={() => setTabActiva(id)}
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-2 border-b-2 px-3.5 py-2.5 text-sm font-semibold transition-colors',
+                  activa
+                    ? 'border-green-800 text-green-900 dark:border-green-500 dark:text-green-400'
+                    : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                )}
               >
-                <option value="">
-                  {cargandoAlumnos ? 'Cargando alumnos...' : 'Selecciona un alumno para ver deudas'}
-                </option>
-                {alumnos.map((alumno) => (
-                  <option key={alumno.id} value={alumno.id}>
-                    {alumno.nombre} {alumno.apellidos}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </Card>
-
-          {!alumnoIdNumerico ? (
-            <Card className="flex flex-col items-center justify-center gap-2 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-              <User className="h-7 w-7 text-slate-300 dark:text-slate-600" aria-hidden="true" />
-              <p>Selecciona un alumno en el filtro superior para consultar sus cargos pendientes.</p>
-            </Card>
-          ) : cargandoCargos ? (
-            <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-10 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-              <Loader2 className="h-5 w-5 animate-spin text-green-800" aria-hidden="true" />
-              <span>Cargando deudas del alumno...</span>
-            </div>
-          ) : errorCargos ? (
-            <Card className="p-6 text-center text-sm text-red-600 dark:text-red-400">
-              Error al consultar los cargos pendientes de este alumno.
-            </Card>
-          ) : cargosPendientes.length === 0 ? (
-            <Card className="flex flex-col items-center justify-center gap-2 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
-              <ReceiptText className="h-7 w-7 text-green-700/60" aria-hidden="true" />
-              <p>Este alumno está al corriente de pago. No tiene cargos pendientes.</p>
-            </Card>
-          ) : (
-            <div className="space-y-4">
-              {cargosPendientes.map((cargo) => (
-                <Card key={cargo.id}>
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <CardTitle className="text-base leading-snug">{cargo.concepto}</CardTitle>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Badge variant="secondary">{ETIQUETA_ORIGEN[cargo.origenTipo]}</Badge>
-                        <Badge variant={VARIANTE_ESTADO_CARGO[cargo.estadoPago]}>
-                          {ETIQUETA_ESTADO_CARGO[cargo.estadoPago]}
-                        </Badge>
-                      </div>
-                    </div>
-                    <CardDescription className="flex items-center gap-1.5 tabular-nums">
-                      <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                      <span>Emitido el {formatearFecha(cargo.fechaEmision)}</span>
-                    </CardDescription>
-                  </CardHeader>
-
-                  <CardContent>
-                    <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
-                      <div>
-                        <p className="text-slate-500 dark:text-slate-400">Total</p>
-                        <p className="mt-0.5 font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                          {formateadorEuro.format(Number(cargo.importeTotal ?? 0))}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-slate-500 dark:text-slate-400">Pagado</p>
-                        <p className="mt-0.5 font-semibold tabular-nums text-green-800 dark:text-green-400">
-                          {formateadorEuro.format(Number(cargo.importePagado ?? 0))}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-slate-500 dark:text-slate-400">Pendiente</p>
-                        <p className="mt-0.5 font-bold tabular-nums text-amber-600 dark:text-amber-500">
-                          {formateadorEuro.format(Number(cargo.importePendiente ?? 0))}
-                        </p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-        </section>
+                <Icono className="h-4 w-4" aria-hidden="true" />
+                <span>{etiqueta}</span>
+                {typeof badge === 'number' && badge > 0 && (
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums',
+                      activa
+                        ? 'bg-green-100 text-green-900 dark:bg-green-950/70 dark:text-green-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    )}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </div>
+
+      {/* Contenido de pestaña activa */}
+      {tabActiva === 'cobros' && (
+        <CobrosYDeudasTab
+          deudores={deudores}
+          cargandoDeudores={cargandoAlumnos}
+          pagosPendientes={pagosPendientes}
+          cargandoPagos={cargandoPagosPendientes}
+          errorPagos={errorPagosPendientes}
+          onCobrarTitular={(titularId) => handleAbrirCobroRapido(titularId)}
+          onConciliarPago={(pago) => setPagoParaConciliar(pago)}
+          onAbrirRegistrarPagoSinAsignar={() => setIsRegistrarPagoOpen(true)}
+        />
+      )}
+
+      {tabActiva === 'historico' && (
+        <HistoricoCobrosTab
+          desde={rangoMes.desde}
+          hasta={rangoMes.hasta}
+          etiquetaMes={etiquetaMes}
+        />
+      )}
+
+      {tabActiva === 'cargos' && (
+        <CargosEmitidosTab
+          onCobrarTitular={(titularId) => handleAbrirCobroRapido(titularId)}
+        />
+      )}
+
+      {/* Sheets operativos */}
+      <CobrarAlumnoSheet
+        isOpen={isCobroRapidoOpen}
+        onClose={handleCerrarCobroRapido}
+        alumnoInicialId={cobroAlumnoInicialId}
+      />
+
+      <NuevoCargoSheet
+        isOpen={isNuevoCargoOpen}
+        onClose={() => setIsNuevoCargoOpen(false)}
+      />
+
+      <FacturarMesSheet
+        isOpen={isFacturarMesOpen}
+        onClose={() => setIsFacturarMesOpen(false)}
+        mesInicial={mesActivo}
+      />
 
       <RegistrarPagoSheet
         isOpen={isRegistrarPagoOpen}
@@ -329,11 +284,13 @@ export function FinanzasPage() {
         isOpen={Boolean(pagoParaConciliar)}
         onClose={() => setPagoParaConciliar(null)}
         pagoId={pagoParaConciliar?.id ?? 0}
-        importeDisponible={Number(pagoParaConciliar?.importe ?? 0)}
+        importeDisponible={Number(
+          pagoParaConciliar?.importeDisponible ?? pagoParaConciliar?.importe ?? 0
+        )}
         alumnoIdInicial={pagoParaConciliar?.alumnoId ?? null}
         pagoResumen={
           pagoParaConciliar
-            ? `${ETIQUETA_METODO[pagoParaConciliar.metodoPago]} · ${formatearFecha(pagoParaConciliar.fechaPago)}`
+            ? `${ETIQUETA_METODO[pagoParaConciliar.metodoPago]} · ${pagoParaConciliar.fechaPago.replace('T', ' ').slice(0, 16)}`
             : undefined
         }
       />
