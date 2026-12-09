@@ -12,6 +12,7 @@ export interface GrupoAlumnoFijoDto {
   alumnoNombre: string;
   posicionPista: number;
   precioPersonalizado: number | null;
+  fechaInicio?: string | null;
 }
 
 export interface GrupoHorarioDto {
@@ -57,11 +58,13 @@ export interface AsignarAlumnoFijoRequest {
   alumnoId: number;
   posicionPista: number;
   precioPersonalizado?: number | null;
+  fechaInicio?: string | null;
 }
 
 export interface ActualizarAlumnoFijoRequest {
   posicionPista: number;
   precioPersonalizado?: number | null;
+  fechaInicio?: string | null;
 }
 
 export interface AsignarAlumnoVariables {

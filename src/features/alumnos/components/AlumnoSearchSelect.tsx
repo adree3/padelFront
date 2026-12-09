@@ -9,6 +9,7 @@ export interface AlumnoSearchSelectProps {
   value: string;
   onChange: (alumnoId: string) => void;
   excluirIds?: number[];
+  deshabilitadosMotivo?: Record<number, string>;
   isLoading?: boolean;
   disabled?: boolean;
   hasError?: boolean;
@@ -28,6 +29,7 @@ export function AlumnoSearchSelect({
   value,
   onChange,
   excluirIds = [],
+  deshabilitadosMotivo,
   isLoading = false,
   disabled = false,
   hasError = false,
@@ -48,19 +50,29 @@ export function AlumnoSearchSelect({
   const alumnosFiltrados = useMemo(() => {
     const disponibles = alumnos.filter((a) => !excluidosSet.has(a.id));
     const termino = normalizarBusqueda(busqueda);
-    if (!termino) return disponibles;
+    const coincidentes = !termino
+      ? disponibles
+      : disponibles.filter((alumno) => {
+          const nombreCompleto = normalizarBusqueda(`${alumno.nombre} ${alumno.apellidos}`);
+          const apodo = alumno.apodo ? normalizarBusqueda(alumno.apodo) : '';
+          const dni = alumno.dni ? normalizarBusqueda(alumno.dni) : '';
+          return (
+            nombreCompleto.includes(termino) ||
+            apodo.includes(termino) ||
+            dni.includes(termino)
+          );
+        });
 
-    return disponibles.filter((alumno) => {
-      const nombreCompleto = normalizarBusqueda(`${alumno.nombre} ${alumno.apellidos}`);
-      const apodo = alumno.apodo ? normalizarBusqueda(alumno.apodo) : '';
-      const dni = alumno.dni ? normalizarBusqueda(alumno.dni) : '';
-      return (
-        nombreCompleto.includes(termino) ||
-        apodo.includes(termino) ||
-        dni.includes(termino)
-      );
+    if (!deshabilitadosMotivo) return coincidentes;
+
+    // Mostrar los seleccionables primero y los ya registrados al final
+    return [...coincidentes].sort((a, b) => {
+      const aDeshab = Boolean(deshabilitadosMotivo[a.id]);
+      const bDeshab = Boolean(deshabilitadosMotivo[b.id]);
+      if (aDeshab === bDeshab) return 0;
+      return aDeshab ? 1 : -1;
     });
-  }, [alumnos, excluidosSet, busqueda]);
+  }, [alumnos, excluidosSet, busqueda, deshabilitadosMotivo]);
 
   useEffect(() => {
     if (!abierto) return;
@@ -207,18 +219,24 @@ export function AlumnoSearchSelect({
             ) : (
               alumnosFiltrados.map((alumno) => {
                 const seleccionado = String(alumno.id) === value;
+                const motivoDeshabilitado = deshabilitadosMotivo?.[alumno.id];
+                const estaDeshabilitado = Boolean(motivoDeshabilitado);
                 return (
                   <li key={alumno.uuid}>
                     <button
                       type="button"
                       role="option"
                       aria-selected={seleccionado}
-                      onClick={() => handleSeleccionar(alumno.id)}
+                      aria-disabled={estaDeshabilitado}
+                      disabled={estaDeshabilitado}
+                      onClick={() => !estaDeshabilitado && handleSeleccionar(alumno.id)}
                       className={cn(
                         'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors',
-                        seleccionado
-                          ? 'bg-green-50 text-green-900 dark:bg-green-950/60 dark:text-green-200'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                        estaDeshabilitado
+                          ? 'cursor-not-allowed opacity-55'
+                          : seleccionado
+                            ? 'bg-green-50 text-green-900 dark:bg-green-950/60 dark:text-green-200'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
                       )}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -233,18 +251,26 @@ export function AlumnoSearchSelect({
                             {alumno.nombre} {alumno.apellidos}
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            {alumno.dni && (
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                {alumno.dni}
+                            {motivoDeshabilitado ? (
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                {motivoDeshabilitado}
                               </span>
+                            ) : (
+                              <>
+                                {alumno.dni && (
+                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                    {alumno.dni}
+                                  </span>
+                                )}
+                                {alumno.nivelJuego && <span>Nivel {alumno.nivelJuego}</span>}
+                                {alumno.apodo && <span>“{alumno.apodo}”</span>}
+                              </>
                             )}
-                            {alumno.nivelJuego && <span>Nivel {alumno.nivelJuego}</span>}
-                            {alumno.apodo && <span>“{alumno.apodo}”</span>}
                           </div>
                         </div>
                       </div>
 
-                      {seleccionado && (
+                      {seleccionado && !estaDeshabilitado && (
                         <Check
                           className="h-4 w-4 shrink-0 text-green-800 dark:text-green-400"
                           aria-hidden="true"

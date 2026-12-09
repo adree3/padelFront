@@ -3,6 +3,12 @@ import type { PistaDto } from '@/features/instalaciones/hooks/useInstalaciones';
 
 export const PIXELES_POR_MINUTO = 1.5;
 
+export interface BloqueHorarioBase {
+  id: number;
+  horaInicio: string;
+  horaFin: string;
+}
+
 export interface RangoHorarioGrid {
   horaMin: string;
   horaMax: string;
@@ -20,8 +26,12 @@ export interface CarrilSolapamiento {
 
 export type TipoConflictoHorario = 'pista' | 'monitor';
 
-const HORA_MIN_FALLBACK = '09:00';
-const HORA_MAX_FALLBACK = '22:00';
+const HORA_MIN_ESTABLE = 8;
+const HORA_MAX_ESTABLE = 23;
+const HORA_MIN_FALLBACK = '08:00';
+const HORA_MAX_FALLBACK = '23:00';
+const HORA_SCROLL_DEFECTO = '15:30';
+const MARGEN_SCROLL_INICIAL_MIN = 30;
 const ALTURA_MINIMA_BLOQUE_PX = 54;
 
 /**
@@ -48,34 +58,121 @@ function formatearHoraEntera(horaEntera: number): string {
 }
 
 /**
- * Calcula el rango horario del Time-Grid redondeando hacia abajo la hora mínima
- * y hacia arriba la máxima. Si no hay grupos, devuelve el fallback '09:00' a '22:00'.
+ * Devuelve un eje horario fijo y estable de 08:00 a 23:00 para preservar la memoria
+ * espacial al navegar entre semanas o días. Solo se amplía si existe algún bloque
+ * fuera de esa franja extrema (antes de las 08:00 o después de las 23:00).
  */
-export function calcularRangoHorario(grupos: GrupoHorarioDto[]): RangoHorarioGrid {
-  if (grupos.length === 0) {
+export function calcularRangoHorario(bloques: BloqueHorarioBase[]): RangoHorarioGrid {
+  if (bloques.length === 0) {
     return { horaMin: HORA_MIN_FALLBACK, horaMax: HORA_MAX_FALLBACK };
   }
 
-  let minMinutos = Number.POSITIVE_INFINITY;
-  let maxMinutos = Number.NEGATIVE_INFINITY;
+  let horaInicioEntera = HORA_MIN_ESTABLE;
+  let horaFinEntera = HORA_MAX_ESTABLE;
 
-  for (const grupo of grupos) {
-    const ini = convertirHoraAMinutos(grupo.horaInicio);
-    const fin = convertirHoraAMinutos(grupo.horaFin);
-    if (ini < minMinutos) minMinutos = ini;
-    if (fin > maxMinutos) maxMinutos = fin;
+  for (const bloque of bloques) {
+    const ini = convertirHoraAMinutos(bloque.horaInicio);
+    const fin = convertirHoraAMinutos(bloque.horaFin);
+    const hIni = Math.max(0, Math.floor(ini / 60));
+    const hFin = Math.min(24, Math.ceil(fin / 60));
+    if (hIni < horaInicioEntera) horaInicioEntera = hIni;
+    if (hFin > horaFinEntera) horaFinEntera = hFin;
   }
-
-  if (!Number.isFinite(minMinutos) || !Number.isFinite(maxMinutos)) {
-    return { horaMin: HORA_MIN_FALLBACK, horaMax: HORA_MAX_FALLBACK };
-  }
-
-  const horaInicioEntera = Math.max(0, Math.floor(minMinutos / 60));
-  const horaFinEntera = Math.min(24, Math.max(horaInicioEntera + 2, Math.ceil(maxMinutos / 60)));
 
   return {
     horaMin: formatearHoraEntera(horaInicioEntera),
     horaMax: formatearHoraEntera(horaFinEntera),
+  };
+}
+
+/**
+ * Calcula la posición inicial de scrollTop en píxeles para el viewport del Time-Grid:
+ * - Si hay bloques, 30 minutos antes del inicio de la primera clase del conjunto.
+ * - Si no hay bloques, posicionado en las 15:30.
+ */
+export function calcularScrollInicialPx(
+  bloques: BloqueHorarioBase[],
+  horaMin: string = HORA_MIN_FALLBACK
+): number {
+  const minGrid = convertirHoraAMinutos(horaMin);
+  let objetivoMin = convertirHoraAMinutos(HORA_SCROLL_DEFECTO);
+
+  if (bloques.length > 0) {
+    let minInicio = Number.POSITIVE_INFINITY;
+    for (const bloque of bloques) {
+      const ini = convertirHoraAMinutos(bloque.horaInicio);
+      if (ini < minInicio) minInicio = ini;
+    }
+    if (Number.isFinite(minInicio)) {
+      objetivoMin = minInicio - MARGEN_SCROLL_INICIAL_MIN;
+    }
+  }
+
+  return Math.max(0, Math.round((objetivoMin - minGrid) * PIXELES_POR_MINUTO));
+}
+
+export interface BloquesFueraDeVista {
+  cantidadArriba: number;
+  cantidadAbajo: number;
+  scrollObjetivoArribaPx: number | null;
+  scrollObjetivoAbajoPx: number | null;
+}
+
+const TOLERANCIA_BORDE_PX = 8;
+
+/**
+ * Cuenta cuántos bloques quedan completamente fuera del recorte vertical visible
+ * (por encima o por debajo) y devuelve las coordenadas scrollTop óptimas para saltar a ellos.
+ */
+export function calcularBloquesFueraDeVista(
+  bloques: BloqueHorarioBase[],
+  horaMin: string,
+  scrollTop: number,
+  alturaViewportBody: number
+): BloquesFueraDeVista {
+  if (bloques.length === 0 || alturaViewportBody <= 0) {
+    return {
+      cantidadArriba: 0,
+      cantidadAbajo: 0,
+      scrollObjetivoArribaPx: null,
+      scrollObjetivoAbajoPx: null,
+    };
+  }
+
+  const minGrid = convertirHoraAMinutos(horaMin);
+  const limiteSuperior = scrollTop + TOLERANCIA_BORDE_PX;
+  const limiteInferior = scrollTop + alturaViewportBody - TOLERANCIA_BORDE_PX;
+
+  let cantidadArriba = 0;
+  let cantidadAbajo = 0;
+  let minTopArriba = Number.POSITIVE_INFINITY;
+  let minTopAbajo = Number.POSITIVE_INFINITY;
+
+  for (const bloque of bloques) {
+    const ini = convertirHoraAMinutos(bloque.horaInicio);
+    const fin = convertirHoraAMinutos(bloque.horaFin);
+    const topPx = Math.max(0, (ini - minGrid) * PIXELES_POR_MINUTO);
+    const heightPx = Math.max(ALTURA_MINIMA_BLOQUE_PX, (fin - ini) * PIXELES_POR_MINUTO);
+    const bottomPx = topPx + heightPx;
+
+    if (bottomPx <= limiteSuperior) {
+      cantidadArriba += 1;
+      if (topPx < minTopArriba) minTopArriba = topPx;
+    } else if (topPx >= limiteInferior) {
+      cantidadAbajo += 1;
+      if (topPx < minTopAbajo) minTopAbajo = topPx;
+    }
+  }
+
+  return {
+    cantidadArriba,
+    cantidadAbajo,
+    scrollObjetivoArribaPx: Number.isFinite(minTopArriba)
+      ? Math.max(0, Math.round(minTopArriba - MARGEN_SCROLL_INICIAL_MIN * PIXELES_POR_MINUTO))
+      : null,
+    scrollObjetivoAbajoPx: Number.isFinite(minTopAbajo)
+      ? Math.max(0, Math.round(minTopAbajo - MARGEN_SCROLL_INICIAL_MIN * PIXELES_POR_MINUTO))
+      : null,
   };
 }
 
@@ -157,23 +254,23 @@ export function detectarConflictosDia(
  * Reparte en carriles horizontales los bloques solapados dentro de un mismo día
  * para que nunca se tapen visualmente en el Time-Grid.
  */
-export function calcularCarrilesSolapamiento(
-  gruposDia: GrupoHorarioDto[]
+export function calcularCarrilesSolapamiento<T extends BloqueHorarioBase>(
+  bloquesDia: T[]
 ): Map<number, CarrilSolapamiento> {
   const resultado = new Map<number, CarrilSolapamiento>();
-  if (gruposDia.length === 0) return resultado;
+  if (bloquesDia.length === 0) return resultado;
 
-  const ordenados = [...gruposDia].sort(
+  const ordenados = [...bloquesDia].sort(
     (a, b) =>
       convertirHoraAMinutos(a.horaInicio) - convertirHoraAMinutos(b.horaInicio) ||
       convertirHoraAMinutos(b.horaFin) - convertirHoraAMinutos(a.horaFin)
   );
 
   // Agrupar en clústeres de bloques que se solapan transitivamente
-  let cluster: GrupoHorarioDto[] = [];
+  let cluster: T[] = [];
   let maxFinCluster = -1;
 
-  const asignarCluster = (items: GrupoHorarioDto[]) => {
+  const asignarCluster = (items: T[]) => {
     const finPorColumna: number[] = [];
     const colPorGrupo = new Map<number, number>();
 

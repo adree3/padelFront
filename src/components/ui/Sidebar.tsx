@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  Settings,
   Tags,
   Users,
   Wallet,
@@ -33,6 +34,7 @@ export const RUTAS_NAVEGACION: RutaNavegacion[] = [
 
 export interface SidebarProps {
   onNavigate?: () => void;
+  onOpenAjustes?: () => void;
   className?: string;
 }
 
@@ -45,8 +47,13 @@ const activeLinkClasses =
 const inactiveLinkClasses =
   'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-slate-100';
 
-export function Sidebar({ onNavigate, className }: SidebarProps) {
+export function Sidebar({ onNavigate, onOpenAjustes, className }: SidebarProps) {
   const logout = useAuthStore((state) => state.logout);
+
+  const handleOpenAjustes = () => {
+    onNavigate?.();
+    onOpenAjustes?.();
+  };
 
   const handleLogout = () => {
     onNavigate?.();
@@ -93,7 +100,17 @@ export function Sidebar({ onNavigate, className }: SidebarProps) {
         ))}
       </nav>
 
-      <div className="border-t border-slate-200/80 p-2.5 dark:border-slate-800">
+      <div className="space-y-1 border-t border-slate-200/80 p-2.5 dark:border-slate-800">
+        {onOpenAjustes && (
+          <Button
+            variant="ghost"
+            onClick={handleOpenAjustes}
+            className="h-11 w-full justify-start gap-3.5 px-3.5 text-base text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+          >
+            <Settings className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>Ajustes</span>
+          </Button>
+        )}
         <Button
           variant="ghost"
           onClick={handleLogout}

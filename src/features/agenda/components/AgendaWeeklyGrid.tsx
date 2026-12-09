@@ -10,6 +10,8 @@ import {
   obtenerDiaSemanaActual,
 } from '@/features/agenda/utils/agendaLayout';
 import { GrupoTimeBlock } from '@/features/agenda/components/GrupoTimeBlock';
+import { TimeGridScrollIndicators } from '@/features/agenda/components/TimeGridScrollIndicators';
+import { useTimeGridViewport } from '@/features/agenda/hooks/useTimeGridViewport';
 import { Card } from '@/components/ui/Card';
 import { cn } from '@/utils/cn';
 
@@ -41,6 +43,14 @@ export function AgendaWeeklyGrid({
   const { horaMin, horaMax } = useMemo(() => calcularRangoHorario(grupos), [grupos]);
   const horasEje = useMemo(() => generarHorasEje(horaMin, horaMax), [horaMin, horaMax]);
   const franjasHoras = useMemo(() => horasEje.slice(0, -1), [horasEje]);
+
+  const {
+    scrollRef,
+    headerRef,
+    fueraDeVista,
+    scrollHaciaArriba,
+    scrollHaciaAbajo,
+  } = useTimeGridViewport({ bloques: grupos, horaMin });
 
   const alturaTotalPx = useMemo(
     () =>
@@ -179,52 +189,64 @@ export function AgendaWeeklyGrid({
         {renderColumnaDia(diaMovilActivo)}
       </div>
 
-      {/* Vista escritorio (7 días L-D en CSS Grid) */}
-      <div className="hidden overflow-x-auto md:block">
-        <div className="min-w-[960px]">
-          {/* Cabecera fija de días */}
-          <div className="grid grid-cols-[60px_repeat(7,minmax(0,1fr))] border-b border-slate-200/80 bg-slate-50/90 dark:border-slate-800 dark:bg-slate-900/80">
-            <div className="flex items-center justify-center py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Hora
-            </div>
-            {DIAS_SEMANA.map((dia) => {
-              const count = datosPorDia.get(dia.id)?.gruposDia.length ?? 0;
-              return (
-                <div
-                  key={dia.id}
-                  className="flex items-center justify-between border-l border-slate-200/80 px-3 py-3 dark:border-slate-800"
-                >
-                  <span className="font-display text-xs font-semibold text-slate-800 dark:text-slate-100">
-                    {dia.nombre}
-                  </span>
-                  <span
-                    className={cn(
-                      'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
-                      count > 0
-                        ? 'bg-green-50 text-green-800 dark:bg-green-950/60 dark:text-green-400'
-                        : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
-                    )}
-                  >
-                    {count}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+      {/* Vista escritorio (7 días L-D en CSS Grid con viewport fijo 7h + cabecera sticky) */}
+      <div className="relative hidden md:block">
+        <TimeGridScrollIndicators
+          fueraDeVista={fueraDeVista}
+          onScrollArriba={scrollHaciaArriba}
+          onScrollAbajo={scrollHaciaAbajo}
+          topOffsetClass="top-14"
+        />
 
-          {/* Cuerpo del Time-Grid */}
-          <div className="grid grid-cols-[60px_repeat(7,minmax(0,1fr))]">
-            {/* Eje Y de horas */}
+        <div ref={scrollRef} className="overflow-auto md:max-h-[630px]">
+          <div className="min-w-[960px]">
+            {/* Cabecera fija de días */}
             <div
-              className="relative bg-slate-50/40 dark:bg-slate-950/20"
-              style={{ height: `${alturaTotalPx}px` }}
+              ref={headerRef}
+              className="sticky top-0 z-20 grid grid-cols-[60px_repeat(7,minmax(0,1fr))] border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900"
             >
-              {renderEtiquetasEje('pr-2.5')}
+              <div className="flex items-center justify-center py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Hora
+              </div>
+              {DIAS_SEMANA.map((dia) => {
+                const count = datosPorDia.get(dia.id)?.gruposDia.length ?? 0;
+                return (
+                  <div
+                    key={dia.id}
+                    className="flex items-center justify-between border-l border-slate-200/80 px-3 py-3 dark:border-slate-800"
+                  >
+                    <span className="font-display text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      {dia.nombre}
+                    </span>
+                    <span
+                      className={cn(
+                        'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                        count > 0
+                          ? 'bg-green-50 text-green-800 dark:bg-green-950/60 dark:text-green-400'
+                          : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
+                      )}
+                    >
+                      {count}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
 
-            {DIAS_SEMANA.map((dia) => (
-              <div key={dia.id}>{renderColumnaDia(dia.id)}</div>
-            ))}
+            {/* Cuerpo del Time-Grid */}
+            <div className="grid grid-cols-[60px_repeat(7,minmax(0,1fr))]">
+              {/* Eje Y de horas */}
+              <div
+                className="relative bg-slate-50/40 dark:bg-slate-950/20"
+                style={{ height: `${alturaTotalPx}px` }}
+              >
+                {renderEtiquetasEje('pr-2.5')}
+              </div>
+
+              {DIAS_SEMANA.map((dia) => (
+                <div key={dia.id}>{renderColumnaDia(dia.id)}</div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

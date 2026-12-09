@@ -13,6 +13,8 @@ import {
   obtenerDiaSemanaActual,
 } from '@/features/agenda/utils/agendaLayout';
 import { GrupoTimeBlock } from '@/features/agenda/components/GrupoTimeBlock';
+import { TimeGridScrollIndicators } from '@/features/agenda/components/TimeGridScrollIndicators';
+import { useTimeGridViewport } from '@/features/agenda/hooks/useTimeGridViewport';
 import { Card } from '@/components/ui/Card';
 import { cn } from '@/utils/cn';
 
@@ -67,15 +69,28 @@ export function AgendaCourtMatrix({
     return mapa;
   }, [grupos]);
 
-  const conflictosDelDia = useMemo(() => {
-    const gruposDelDia = grupos.filter((grupo) => grupo.diaSemana === diaSeleccionado);
-    return detectarConflictosDia(gruposDelDia);
-  }, [grupos, diaSeleccionado]);
+  const gruposDelDia = useMemo(
+    () => grupos.filter((grupo) => grupo.diaSemana === diaSeleccionado),
+    [grupos, diaSeleccionado]
+  );
+
+  const conflictosDelDia = useMemo(
+    () => detectarConflictosDia(gruposDelDia),
+    [gruposDelDia]
+  );
 
   const gruposPorPista = useMemo(
     () => agruparPorPistaYDia(grupos, pistas, diaSeleccionado),
     [grupos, pistas, diaSeleccionado]
   );
+
+  const {
+    scrollRef,
+    headerRef,
+    fueraDeVista,
+    scrollHaciaArriba,
+    scrollHaciaAbajo,
+  } = useTimeGridViewport({ bloques: gruposDelDia, horaMin });
 
   if (pistas.length === 0) {
     return (
@@ -131,14 +146,23 @@ export function AgendaCourtMatrix({
         })}
       </div>
 
-      {/* Matriz Pista × Hora */}
-      <div className="overflow-x-auto">
-        <div style={{ minWidth: `${60 + pistas.length * 210}px` }}>
-          {/* Cabecera de pistas */}
-          <div
-            className="grid border-b border-slate-200/80 bg-slate-50/90 dark:border-slate-800 dark:bg-slate-900/80"
-            style={{ gridTemplateColumns }}
-          >
+      {/* Matriz Pista × Hora (viewport fijo 7h en escritorio, scroll natural en móvil) */}
+      <div className="relative">
+        <TimeGridScrollIndicators
+          fueraDeVista={fueraDeVista}
+          onScrollArriba={scrollHaciaArriba}
+          onScrollAbajo={scrollHaciaAbajo}
+          topOffsetClass="top-[70px]"
+        />
+
+        <div ref={scrollRef} className="overflow-x-auto md:max-h-[630px] md:overflow-y-auto">
+          <div style={{ minWidth: `${60 + pistas.length * 210}px` }}>
+            {/* Cabecera de pistas sticky */}
+            <div
+              ref={headerRef}
+              className="sticky top-0 z-20 grid border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900"
+              style={{ gridTemplateColumns }}
+            >
             <div className="flex items-center justify-center py-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Hora
             </div>
@@ -254,6 +278,7 @@ export function AgendaCourtMatrix({
                 </div>
               );
             })}
+            </div>
           </div>
         </div>
       </div>

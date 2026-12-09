@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { ChevronDown, LogOut, Menu, X } from 'lucide-react';
+import { ChevronDown, LogOut, Menu, Settings, X } from 'lucide-react';
 import { RUTAS_NAVEGACION, Sidebar } from '@/components/ui/Sidebar';
+import { AjustesEntrenadorSheet } from '@/features/ajustes/components/AjustesEntrenadorSheet';
 import { Button } from '@/components/ui/Button';
 import { useAuthStore } from '@/store/useAuthStore';
 import { cn } from '@/utils/cn';
@@ -55,6 +56,7 @@ function obtenerIniciales(email?: string): string {
 export function MainLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [isAjustesOpen, setIsAjustesOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   const location = useLocation();
@@ -103,7 +105,10 @@ export function MainLayout() {
         <div className="flex h-24 items-center px-6">
           <MarcaPadelSoft />
         </div>
-        <Sidebar className="flex-1 overflow-hidden" />
+        <Sidebar
+          className="flex-1 overflow-hidden"
+          onOpenAjustes={() => setIsAjustesOpen(true)}
+        />
       </aside>
 
       {/* Backdrop del Drawer móvil */}
@@ -140,6 +145,7 @@ export function MainLayout() {
         <Sidebar
           className="flex-1 overflow-hidden"
           onNavigate={() => setIsMobileMenuOpen(false)}
+          onOpenAjustes={() => setIsAjustesOpen(true)}
         />
       </aside>
 
@@ -222,9 +228,22 @@ export function MainLayout() {
                   role="menuitem"
                   onClick={() => {
                     setIsUserMenuOpen(false);
+                    setIsAjustesOpen(true);
+                  }}
+                  className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <Settings className="h-4 w-4" aria-hidden="true" />
+                  <span>Ajustes operativos</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setIsUserMenuOpen(false);
                     logout();
                   }}
-                  className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-red-50 hover:text-red-700 dark:text-slate-200 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                  className="mt-0.5 flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-red-50 hover:text-red-700 dark:text-slate-200 dark:hover:bg-red-950/40 dark:hover:text-red-400"
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
                   <span>Cerrar sesión</span>
@@ -238,6 +257,11 @@ export function MainLayout() {
           <Outlet />
         </main>
       </div>
+
+      <AjustesEntrenadorSheet
+        isOpen={isAjustesOpen}
+        onClose={() => setIsAjustesOpen(false)}
+      />
     </div>
   );
 }

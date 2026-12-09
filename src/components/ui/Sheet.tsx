@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/utils/cn';
@@ -39,11 +40,15 @@ export function Sheet({
     };
   }, [isOpen, onClose]);
 
-  return (
+  if (typeof document === 'undefined') {
+    return null;
+  }
+
+  return createPortal(
     <div
       aria-hidden={!isOpen}
       className={cn(
-        'fixed inset-0 z-50',
+        'fixed inset-0 z-[60]',
         isOpen ? 'pointer-events-auto' : 'pointer-events-none'
       )}
     >
@@ -101,7 +106,8 @@ export function Sheet({
         {/* Contenido */}
         <div className="flex min-h-0 flex-1 flex-col">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

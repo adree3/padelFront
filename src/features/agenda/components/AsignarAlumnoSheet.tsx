@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Clock, Euro, MapPin, Tag } from 'lucide-react';
+import { Calendar, Clock, Euro, MapPin, Tag } from 'lucide-react';
 import {
   useActualizarAlumnoFijo,
   useAsignarAlumno,
@@ -42,13 +42,23 @@ function crearAsignarAlumnoSchema(capacidadMax: number) {
       )
       .optional()
       .or(z.literal('')),
+    fechaInicio: z.string().min(1, 'La fecha de inicio es obligatoria'),
   });
+}
+
+function obtenerHoyIso(): string {
+  const ahora = new Date();
+  const y = ahora.getFullYear();
+  const m = String(ahora.getMonth() + 1).padStart(2, '0');
+  const d = String(ahora.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 type AsignarAlumnoFormValues = {
   alumnoId: string;
   posicionPista: string;
   precioPersonalizado?: string;
+  fechaInicio: string;
 };
 
 export interface AsignarAlumnoSheetProps {
@@ -153,6 +163,7 @@ export function AsignarAlumnoSheet({
         asignacionEditando?.precioPersonalizado !== undefined
           ? String(asignacionEditando.precioPersonalizado)
           : '',
+      fechaInicio: asignacionEditando?.fechaInicio ?? obtenerHoyIso(),
     },
   });
 
@@ -167,6 +178,7 @@ export function AsignarAlumnoSheet({
         alumnoId: String(asignacionEditando.alumnoId),
         posicionPista: String(asignacionEditando.posicionPista),
         precioPersonalizado: tieneTarifa ? String(asignacionEditando.precioPersonalizado) : '',
+        fechaInicio: asignacionEditando.fechaInicio ?? obtenerHoyIso(),
       });
       return;
     }
@@ -176,6 +188,7 @@ export function AsignarAlumnoSheet({
       alumnoId: '',
       posicionPista: posicionPorDefecto,
       precioPersonalizado: '',
+      fechaInicio: obtenerHoyIso(),
     });
   }, [isOpen, grupoId, asignacionEditando, posicionPorDefecto, reset]);
 
@@ -199,6 +212,7 @@ export function AsignarAlumnoSheet({
       const payloadEdicion: ActualizarAlumnoFijoRequest = {
         posicionPista: Number(values.posicionPista),
         precioPersonalizado: precioPersonalizadoFinal,
+        fechaInicio: values.fechaInicio || null,
       };
       actualizarAlumnoFijo.mutate(
         {
@@ -219,6 +233,7 @@ export function AsignarAlumnoSheet({
       alumnoId: Number(values.alumnoId),
       posicionPista: Number(values.posicionPista),
       precioPersonalizado: precioPersonalizadoFinal,
+      fechaInicio: values.fechaInicio || null,
     };
 
     asignarAlumno.mutate(
@@ -385,7 +400,35 @@ export function AsignarAlumnoSheet({
             )}
           </div>
 
-          {/* Bloque 3: Tarifa personalizada opcional */}
+          {/* Bloque 3: Fecha de inicio en el grupo */}
+          <div className="space-y-2 border-t border-slate-100 pt-5 dark:border-slate-800">
+            <p className={sectionTitleClasses}>3. Incorporación al grupo</p>
+            <div className="space-y-1.5">
+              <Label htmlFor="asignar-fecha-inicio">Fecha de inicio *</Label>
+              <div className="relative">
+                <Calendar
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <Input
+                  id="asignar-fecha-inicio"
+                  type="date"
+                  className="pl-9 tabular-nums"
+                  hasError={Boolean(errors.fechaInicio)}
+                  disabled={isSubmitting}
+                  {...register('fechaInicio')}
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Determina el prorrateo si el alumno se incorpora a mitad de mes.
+              </p>
+              {errors.fechaInicio && (
+                <p className={errorTextClasses}>{errors.fechaInicio.message}</p>
+              )}
+            </div>
+          </div>
+
+          {/* Bloque 4: Tarifa personalizada opcional */}
           <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-950/40">
             <div className="flex items-center justify-between gap-3">
               <div>
